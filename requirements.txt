@@ -1,5 +1,5 @@
 # YAAS — youtube-agentic-ai-studio (free edition)
-# IMPORTANT: Do NOT upgrade moviepy or numpy — see README for why
+# IMPORTANT: Do NOT upgrade moviepy (1.0.3 pinned). numpy 2 is fine (needed by scipy/opencv on new Pythons).
 
 # AI Brain — NEW SDK (replaces deprecated google-generativeai)
 google-genai>=1.0.0
@@ -12,7 +12,7 @@ edge-tts>=7.3.1   # older versions get 403 from Microsoft's speech service
 
 # Video rendering — pin these exactly, they have breaking changes
 moviepy==1.0.3
-numpy>=1.24.0,<2.0.0
+numpy>=1.24.0
 Pillow>=10.0.0
 
 # Review dashboard
