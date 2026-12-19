@@ -167,3 +167,74 @@ def test_new_settings_round_trip_through_the_api(tmp_path, monkeypatch, restore_
     assert got["custom_llm_key"].startswith("••••") and "abcdef" not in got["custom_llm_key"]
     assert env == {"CUSTOM_LLM_API_KEY": "abcdef123456"}
     assert "abcdef" not in (tmp_path / "settings.json").read_text()      # secrets never in settings.json
+
+
+# ── Gemini-only setup ─────────────────────────────────────────────────────────
+
+class _FakeResp:
+    def __init__(self, text): self.text = text
+
+
+class _FakeModels:
+    def __init__(self, behaviour): self.behaviour, self.calls = behaviour, []
+
+    def generate_content(self, model, contents, config):
+        self.calls.append(model)
+        out = self.behaviour(model)
+        if isinstance(out, Exception):
+            raise out
+        return _FakeResp(out)
+
+
+class _FakeClient:
+    def __init__(self, behaviour): self.models = _FakeModels(behaviour)
+
+
+def _gemini_only(monkeypatch, behaviour):
+    for k, v in dict(GEMINI_API_KEY="AIza-test-key-1234567", GROQ_API_KEY="", OPENROUTER_API_KEY="",
+                     CUSTOM_LLM_URL="", CUSTOM_LLM_FIRST=False, KEYLESS_LLM_FALLBACK=False,
+                     GEMINI_MODEL="gemini-3.8-flash").items():
+        monkeypatch.setattr(config, k, v, raising=False)
+    client = _FakeClient(behaviour)
+    monkeypatch.setattr(gemini_client, "_get_client", lambda: client)
+    monkeypatch.setattr(gemini_client.time, "sleep", lambda s: None)
+    return client
+
+
+def test_default_model_is_first_free_tier_model_and_in_the_ui():
+    assert config.DEFAULTS["GEMINI_MODEL"] == "gemini-3.8-flash"
+    assert gemini_client.build_chain(config.DEFAULTS["GEMINI_MODEL"])[0] == "gemini-3.8-flash"
+    html = open("studio/templates/index.html", encoding="utf-8").read()
+    block = html[html.index('id="s-gemini_model"'):]
+    block = block[:block.index("</select>")]
+    import re
+    for m in re.findall(r'value="([^"]+)"', block):
+        assert m in gemini_client._ALL_MODELS
+
+
+def test_gemini_only_uses_one_call_when_it_works(monkeypatch):
+    client = _gemini_only(monkeypatch, lambda m: " script text ")
+    assert gemini_client.generate("write") == "script text"
+    assert client.models.calls == ["gemini-3.8-flash"] and gemini_client.last_provider == "gemini-3.8-flash"
+
+
+def test_gemini_only_skips_retired_models(monkeypatch):
+    def behaviour(model):
+        return Exception("404 NOT_FOUND model") if model in ("gemini-3.8-flash", "gemini-3.6-flash") else "ok"
+    client = _gemini_only(monkeypatch, behaviour)
+    assert gemini_client.generate("write") == "ok"
+    assert client.models.calls == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+
+
+def test_gemini_only_moves_on_after_quota_errors(monkeypatch):
+    def behaviour(model):
+        return Exception("429 RESOURCE_EXHAUSTED") if model == "gemini-3.8-flash" else "ok"
+    client = _gemini_only(monkeypatch, behaviour)
+    assert gemini_client.generate("write") == "ok"
+    assert client.models.calls[:4] == ["gemini-3.8-flash"] * 3 + ["gemini-3.6-flash"]
+
+
+def test_bad_key_is_reported_not_swallowed(monkeypatch):
+    _gemini_only(monkeypatch, lambda m: Exception("400 API_KEY_INVALID"))
+    with pytest.raises(Exception, match="API_KEY_INVALID"):
+        gemini_client.generate("write")

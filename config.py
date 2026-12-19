@@ -154,14 +154,14 @@ VOICE_PITCH = "-3Hz"    # slightly deeper = more cinematic
 #  Starting model for the fallback chain — the system auto-switches
 #  through all models below if quota or errors are hit.
 #  Change this in the GUI under Settings → AI Model (saved to settings.json).
-#  Options (free tier):
-#    gemini-2.5-flash        — highest quality   (500 req/day)
-#    gemma-4-31b-it          — Gemma 4 31B       (500 req/day)
-#    gemini-2.0-flash        — recommended       (1500 req/day)  ← default
-#    gemini-2.0-flash-lite   — fastest           (1500 req/day)
-#    gemini-1.5-flash-001    — reliable fallback (1500 req/day)
+#  Free-tier options (Google pricing page, Oct 2026):
+#    gemini-3.8-flash        — newest, best quality   ← default
+#    gemini-3.6-flash        — previous generation
+#    gemini-3.5-flash-lite   — lighter and faster
+#    gemini-3.1-flash-lite   — lightest
+#  Request limits per day/minute depend on your project: see Google AI Studio.
 # ─────────────────────────────────────────
-GEMINI_MODEL = "gemini-2.0-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 
 # ─────────────────────────────────────────
 #  Video Dimensions
