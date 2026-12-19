@@ -58,4 +58,3 @@ desktop.ini
 
 # ── Logs ─────────────────────────────────
 *.log
-.secret_key

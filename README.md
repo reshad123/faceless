@@ -44,24 +44,6 @@ No keys are required to try it. A free [Gemini key](https://aistudio.google.com/
 
 ---
 
-
-## Run it on a VPS (use it from any device)
-
-This fork can run on a server behind HTTPS with a login password, and update itself from GitHub.
-
-1. Point a DNS A record (for example `studio.yourdomain.com`) at the server.
-2. On the server (Ubuntu or Debian, as root):
-   ```
-   git clone https://github.com/reshad123/faceless.git /tmp/faceless-setup
-   sudo bash /tmp/faceless-setup/deploy/setup.sh studio.yourdomain.com
-   ```
-   It asks for a login password, installs everything in `/opt/faceless`, starts it as the `yaas` service, and sets up HTTPS (it uses an existing Caddy or nginx if there is one, otherwise it installs Caddy).
-3. Open `https://studio.yourdomain.com`, sign in, then add your keys in Settings.
-
-Every push to `main` on GitHub is picked up within about 2 minutes (`deploy/update.sh`, run by cron). It waits if a render is running.
-Logs: `journalctl -u yaas -f` and `/var/log/yaas-update.log`.
-Environment: `STUDIO_PASSWORD`, `STUDIO_ALLOWED_HOSTS` and `STUDIO_HTTPS` live in `/etc/yaas.env`. Without `STUDIO_PASSWORD` the app stays localhost-only.
-
 ## 🧭 How it works
 
 The app has three screens, in the order you use them:
