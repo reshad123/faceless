@@ -47,6 +47,11 @@ _SETTINGS = {
     "trends_geo":       ("TRENDS_GEO",         str),
     "groq_model":       ("GROQ_MODEL",         str),
     "openrouter_model": ("OPENROUTER_MODEL",   str),
+    "custom_llm_key":   ("CUSTOM_LLM_API_KEY", "env"),
+    "custom_llm_url":   ("CUSTOM_LLM_URL",     str),
+    "custom_llm_model": ("CUSTOM_LLM_MODEL",   str),
+    "custom_llm_first": ("CUSTOM_LLM_FIRST",   bool),
+    "watermark_text":   ("WATERMARK_TEXT",     str),
 }
 
 @bp.route("/api/settings")
@@ -106,6 +111,11 @@ def save_settings_route():
     from apis import youtube_stats
     youtube_stats.channel_stats.cache_clear()
     return jsonify({"ok": True})
+
+@bp.route("/api/presets")
+def get_presets():
+    from studio import presets
+    return jsonify({"presets": presets.PRESETS})
 
 @bp.route("/api/banned-topics")
 def get_banned_topics():

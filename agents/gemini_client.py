@@ -127,6 +127,18 @@ def generate(prompt: str, starting_model: str | None = None) -> str:
     global last_provider
     from apis import llm
 
+    # Your own endpoint first, if you asked for that in Settings
+    custom = llm.custom_provider() if getattr(config, "CUSTOM_LLM_FIRST", False) else None
+    custom_err = None
+    if custom:
+        try:
+            text = llm.chat(prompt, chain=[custom])
+            last_provider = "custom"
+            return text
+        except Exception as e:
+            custom_err = e
+            print(f"   ⚠ Custom LLM failed ({str(e)[:120]}) — trying the other providers…")
+
     gemini_err = None
     if gemini_configured():
         try:
@@ -144,8 +156,10 @@ def generate(prompt: str, starting_model: str | None = None) -> str:
         last_provider = "fallback"
         return text
     except Exception as e:
-        if gemini_err:
-            raise RuntimeError(f"Gemini failed: {gemini_err}\nFallbacks failed: {e}") from e
+        if gemini_err or custom_err:
+            earlier = f"Gemini failed: {gemini_err}\n" if gemini_err else ""
+            earlier += f"Custom LLM failed: {custom_err}\n" if custom_err else ""
+            raise RuntimeError(f"{earlier}Fallbacks failed: {e}") from e
         raise RuntimeError(
             f"{e}\nAdd a free Gemini key in Settings (aistudio.google.com/apikey)."
         ) from e

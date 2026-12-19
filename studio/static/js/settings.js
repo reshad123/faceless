@@ -5,6 +5,7 @@ const KEYS = [
   ["pixabay_key", "Pixabay", "Even more stock photos.", "https://pixabay.com/api/docs/"],
   ["groq_key", "Groq", "Backup AI for when Gemini runs out of free quota.", "https://console.groq.com/keys"],
   ["openrouter_key", "OpenRouter", "Another backup AI.", "https://openrouter.ai/keys"],
+  ["custom_llm_key", "Custom AI endpoint key", "Key for your own OpenAI-compatible endpoint (set the URL under Advanced).", ""],
   ["youtube_key", "YouTube Data API", "Shows your subscribers and views on Home.", "https://console.cloud.google.com/apis/library/youtube.googleapis.com"],
   ["youtube_channel", "Your channel", "Channel ID or @handle, used with the key above.", ""],
 ];
@@ -23,8 +24,8 @@ const RANGES = {
   broll_interval: { to: v => Math.round(v), from: v => +v, label: v => v + " s" },
   broll_xfade:    { to: v => Math.round(v * 10), from: v => v / 10, label: v => (v / 10).toFixed(1) + " s" },
 };
-const TEXT = ["channel_name", "channel_desc", "brand_text", "thumb_style", "gemini_model", "groq_model", "openrouter_model", "render_preset", "kb_start", "kb_end", "privacy", "voice_id", "trends_geo"];
-const BOOLS = ["fact_grounding", "keyless_llm", "music_enabled", "show_brand", "credit_yaas"];
+const TEXT = ["channel_name", "channel_desc", "brand_text", "thumb_style", "gemini_model", "groq_model", "openrouter_model", "custom_llm_url", "custom_llm_model", "watermark_text", "render_preset", "kb_start", "kb_end", "privacy", "voice_id", "trends_geo"];
+const BOOLS = ["fact_grounding", "keyless_llm", "music_enabled", "show_brand", "credit_yaas", "custom_llm_first"];
 Object.entries(RANGES).forEach(([k, r]) => { const el = $("#r-" + k); el.addEventListener("input", () => $("#v-" + k).textContent = r.label(+el.value)); });
 
 let settingsSnap = "";
@@ -53,6 +54,7 @@ async function loadSettings() {
   settingsSnap = JSON.stringify(collectSettings());
   settingsChanged();
   renderChecklist();
+  loadPresets();
 }
 function settingsChanged() {
   if (location.hash === "#settings") $("#savebar").classList.toggle("show", !!settingsDirty());
@@ -66,6 +68,23 @@ function brandPreview() {
   if (e.target.id === "s-banned") return;
   brandPreview(); settingsChanged();
 }));
+// niche presets: fill the form only; nothing is saved until the user presses Save
+let PRESETS = [];
+async function loadPresets() {
+  const sel = $("#preset-select");
+  if (!sel || PRESETS.length) return;
+  try { PRESETS = (await api("/api/presets")).presets || []; } catch (e) { return; }
+  sel.innerHTML = '<option value="">Choose a niche…</option>' + PRESETS.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+}
+$("#preset-apply").onclick = () => {
+  const p = PRESETS.find(x => x.id === $("#preset-select").value);
+  if (!p) return toast("Pick a niche first", "err");
+  $("#s-channel_desc").value = p.description;
+  $("#s-thumb_style").value = p.thumb_style;
+  $("#s-voice_id").value = p.voice_id;
+  settingsChanged();
+  toast("Preset filled in. Press Save to keep it.", "ok");
+};
 async function saveSettings() {
   const r = await api("/api/save-settings", collectSettings());
   if (r.ok) { toast("Settings saved", "ok"); await loadSettings(); loadHealth(); pollOnce(); }

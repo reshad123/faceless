@@ -1,10 +1,14 @@
 """
 LLM fallback chain — used when Gemini has no key or every Gemini model is
-out of quota. All three speak the OpenAI chat-completions format.
+out of quota. All of them speak the OpenAI chat-completions format.
 
+  custom        your own OpenAI-compatible endpoint (e.g. a FreeLLMAPI router)
   groq          free key   · very fast Llama models
   openrouter    free key   · ":free" community models
   pollinations  keyless    · last resort so the pipeline never dead-ends
+
+If config.CUSTOM_LLM_FIRST is on, the custom endpoint is tried before Gemini
+(see agents/gemini_client.py) and is left out of this fallback chain.
 """
 import time
 
@@ -16,9 +20,33 @@ def _real_key(value: str) -> bool:
     return bool(value) and not value.upper().startswith("YOUR_")
 
 
-def providers() -> list:
+def custom_url() -> str:
+    """Full chat-completions URL for CUSTOM_LLM_URL, or "" when not configured."""
+    base = (getattr(config, "CUSTOM_LLM_URL", "") or "").strip().rstrip("/")
+    if not base:
+        return ""
+    if not base.startswith(("http://", "https://")):
+        return ""
+    return base if base.endswith("/chat/completions") else base + "/chat/completions"
+
+
+def custom_provider():
+    """(name, url, model, headers) for the custom endpoint, or None."""
+    url = custom_url()
+    if not url:
+        return None
+    key = getattr(config, "CUSTOM_LLM_API_KEY", "") or ""
+    headers = {"Authorization": f"Bearer {key}"} if _real_key(key) else {}
+    model = (getattr(config, "CUSTOM_LLM_MODEL", "") or "auto").strip()
+    return ("custom", url, model, headers)
+
+
+def providers(include_custom: bool = True) -> list:
     """(name, url, model, headers) for each usable fallback, in order."""
     out = []
+    custom = custom_provider() if include_custom else None
+    if custom and not getattr(config, "CUSTOM_LLM_FIRST", False):
+        out.append(custom)
     groq = getattr(config, "GROQ_API_KEY", "")
     if _real_key(groq):
         out.append(("groq", "https://api.groq.com/openai/v1/chat/completions",
@@ -36,9 +64,9 @@ def providers() -> list:
     return out
 
 
-def chat(prompt: str, temperature: float = 0.9) -> str:
+def chat(prompt: str, temperature: float = 0.9, chain: list | None = None) -> str:
     errors = []
-    for name, url, model, headers in providers():
+    for name, url, model, headers in (chain if chain is not None else providers()):
         for attempt in range(3):
             try:
                 print(f"   → Fallback LLM: {name} ({model})…")

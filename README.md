@@ -97,7 +97,7 @@ topic ──► Research ──► Fact-check ──► Script ──► Visuals
 | 📅 **Schedule uploads** | Upload now or pick a time. Downloads for MP4, thumbnail and captions (SRT). |
 | 📊 **Your stats** | Production history, plus live subscribers and views per upload with a free YouTube Data API key. |
 | 🗂️ **My videos** | Every render archived with its script, sources, photos and metadata. |
-| ©️ **Credits** | Every video carries a semi-transparent **raunakpatil.com** watermark, and descriptions end with *Made with YAAS by Raunak Patil · raunakpatil.com*. |
+| ©️ **Credits** | *(This fork)* No watermark by default. Set your own text in **Settings → Branding → Watermark text**. The optional description credit line (*Made with YAAS by Raunak Patil · raunakpatil.com*) is off by default. Original work © Raunak Patil, MIT licence, see `LICENSE`. |
 | 🎵 **Background music** | Drop MP3s in `music library/` and they're shuffled and looped to fit. |
 
 ---
@@ -242,7 +242,7 @@ Yes. Download the MP4, thumbnail and captions from **Review & publish** and uplo
 <details>
 <summary><b>Can I turn off the raunakpatil.com watermark?</b></summary>
 
-No. The small semi-transparent watermark is part of every video YAAS renders, as credit for the free tool. The description credit line can be switched off in **Settings → Music & publishing**.
+In this fork the watermark is off by default. Type your own text in **Settings → Branding → Watermark text** to stamp it on every frame, or leave it empty for none. The upstream project always stamps raunakpatil.com. The MIT licence allows this change as long as the licence notice stays in the repo.
 </details>
 
 <details>

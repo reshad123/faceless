@@ -348,6 +348,8 @@
 
   <article class="card s12">
     <div class="card-label"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>Your channel</div>
+    <div class="field"><div class="label">Start from a niche preset <small>fills the description, thumbnail style and voice</small></div>
+      <div style="display:flex;gap:8px"><select id="preset-select" style="flex:1"><option value="">Choose a niche…</option></select><button type="button" class="btn" id="preset-apply">Fill in</button></div></div>
     <div class="field"><div class="label">Channel name</div><input type="text" id="s-channel_name" placeholder="Your YouTube channel name"></div>
     <label class="toggle" style="margin-top:6px"><span><b>Show channel name in videos</b><small>“▶ NAME” tag in the intro, on Shorts and on thumbnails</small></span><input type="checkbox" id="s-show_brand"><span class="switch"></span></label>
     <div class="field" id="brand-field" style="margin-top:4px"><div class="label">Text to show <small>optional, defaults to channel name</small></div><input type="text" id="s-brand_text" placeholder="Same as channel name"><div class="hint" id="brand-preview"></div></div>
@@ -388,7 +390,8 @@
   <article class="card s12">
     <div class="card-label"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Music &amp; publishing</div>
     <label class="toggle first"><span><b>Background music</b><small>Drop MP3s into the <span class="mono">music library</span> folder</small></span><input type="checkbox" id="s-music_enabled"><span class="switch"></span></label>
-    <label class="toggle"><span><b>Credit YAAS in descriptions</b><small>Adds “Made with YAAS by Raunak Patil · raunakpatil.com”</small></span><input type="checkbox" id="s-credit_yaas"><span class="switch"></span></label>
+    <label class="toggle"><span><b>Credit YAAS in descriptions</b><small>Adds “Made with YAAS by Raunak Patil · raunakpatil.com” (optional)</small></span><input type="checkbox" id="s-credit_yaas"><span class="switch"></span></label>
+    <div class="field"><div class="label">Watermark text <small>optional, empty = none</small></div><input type="text" id="s-watermark_text" placeholder="e.g. yourchannel.com"></div>
     <div class="field"><div class="label">Music volume</div><div class="range-row"><input type="range" id="r-music_volume" min="0" max="100"><span id="v-music_volume"></span></div></div>
     <div class="field"><div class="label">Default visibility</div>
       <select id="s-privacy"><option value="public">Everyone (public)</option><option value="unlisted">Anyone with the link (unlisted)</option><option value="private">Only me (private)</option></select></div>
@@ -428,6 +431,9 @@
           </select></div>
         <div class="field"><div class="label">Groq model</div><input type="text" id="s-groq_model"></div>
         <div class="field"><div class="label">OpenRouter model</div><input type="text" id="s-openrouter_model"></div>
+        <div class="field"><div class="label">Custom AI endpoint URL <small>OpenAI-compatible base URL, e.g. https://ai.example.com/v1</small></div><input type="text" id="s-custom_llm_url" placeholder="optional"></div>
+        <div class="field"><div class="label">Custom AI model</div><input type="text" id="s-custom_llm_model" placeholder="auto"></div>
+        <label class="toggle"><span><b>Try the custom endpoint before Gemini</b><small>Otherwise it is the first backup after Gemini</small></span><input type="checkbox" id="s-custom_llm_first"><span class="switch"></span></label>
         <div class="field"><div class="label">Trending ideas from</div>
           <select id="s-trends_geo"><option value="US">United States</option><option value="GB">United Kingdom</option><option value="IN">India</option><option value="CA">Canada</option><option value="AU">Australia</option><option value="DE">Germany</option><option value="FR">France</option><option value="BR">Brazil</option><option value="JP">Japan</option></select></div>
         <div class="field"><div class="label">Render quality</div>

@@ -57,27 +57,42 @@ def test_old_descriptions_get_the_credit(monkeypatch):
 
 @pytest.mark.parametrize("w, h", [(1920, 1080), (1080, 1920)])
 def test_watermark_fits_inside_frame_and_is_semi_transparent(w, h):
-    x, y, rgb, alpha = creator._watermark_patch(w, h)
+    x, y, rgb, alpha = creator._watermark_patch(w, h, "mychannel.com")
     ph, pw = alpha.shape[:2]
     assert 0 <= x and x + pw <= w and 0 <= y and y + ph <= h
     assert 0 < alpha.max() <= creator.WATERMARK_OPACITY + 1e-6
 
 
-def test_watermark_is_burned_into_frames():
-    class FakeClip:
-        def fl_image(self, fn):
-            self.fn = fn
-            return self
-    clip = creator._apply_watermark(FakeClip(), 1280, 720)
+class _FakeClip:
+    def fl_image(self, fn):
+        self.fn = fn
+        return self
+
+
+def test_watermark_is_burned_into_frames_when_text_is_set(monkeypatch):
+    monkeypatch.setattr(config, "WATERMARK_TEXT", "mychannel.com", raising=False)
+    clip = creator._apply_watermark(_FakeClip(), 1280, 720)
     frame = np.zeros((720, 1280, 3), dtype=np.uint8)
     out = clip.fn(frame)
     assert out.shape == frame.shape and out.sum() > 0     # white text on black
     assert frame.sum() == 0                               # original frame untouched
 
 
-def test_watermark_text_is_not_a_setting():
-    assert creator.WATERMARK_TEXT == "raunakpatil.com"
-    assert not any("WATERMARK" in k for k, _ in settings._SETTINGS.values())
+@pytest.mark.parametrize("text", ["", "   "])
+def test_no_watermark_by_default(monkeypatch, text):
+    monkeypatch.setattr(config, "WATERMARK_TEXT", text, raising=False)
+    clip = _FakeClip()
+    assert creator._apply_watermark(clip, 1280, 720) is clip
+    assert not hasattr(clip, "fn")                        # nothing was stamped
+
+
+def test_defaults_have_no_watermark_and_no_credit():
+    assert config.DEFAULTS["WATERMARK_TEXT"] == ""
+    assert config.DEFAULTS["CREDIT_YAAS"] is False
+
+
+def test_watermark_text_is_a_saved_setting():
+    assert ("WATERMARK_TEXT", str) in settings._SETTINGS.values()
 
 
 def test_save_env_updates_in_place(tmp_path):

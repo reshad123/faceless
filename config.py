@@ -63,11 +63,12 @@ GROQ_API_KEY       = os.getenv("GROQ_API_KEY",       "")   # console.groq.com �
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")   # openrouter.ai — free LLM fallback
 YOUTUBE_API_KEY    = os.getenv("YOUTUBE_API_KEY",    "")   # console.cloud.google.com — channel stats
 YOUTUBE_CHANNEL_ID = os.getenv("YOUTUBE_CHANNEL_ID", "")   # UC… id or @handle
+CUSTOM_LLM_API_KEY = os.getenv("CUSTOM_LLM_API_KEY", "")   # key for CUSTOM_LLM_URL below
 
 # Settings the GUI stores in .env rather than in this file
 ENV_KEYS = [
     "GEMINI_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "GROQ_API_KEY",
-    "OPENROUTER_API_KEY", "YOUTUBE_API_KEY", "YOUTUBE_CHANNEL_ID",
+    "OPENROUTER_API_KEY", "YOUTUBE_API_KEY", "YOUTUBE_CHANNEL_ID", "CUSTOM_LLM_API_KEY",
 ]
 
 # ─────────────────────────────────────────
@@ -81,6 +82,15 @@ FACT_GROUNDING = True
 KEYLESS_LLM_FALLBACK = True
 GROQ_MODEL           = "llama-3.3-70b-versatile"
 OPENROUTER_MODEL     = "meta-llama/llama-3.3-70b-instruct:free"
+
+# Any OpenAI-compatible endpoint (e.g. a self-hosted FreeLLMAPI router).
+# CUSTOM_LLM_URL is the base URL, e.g. "https://ai.example.com/v1"; the app
+# appends /chat/completions. The key goes in .env as CUSTOM_LLM_API_KEY.
+# With CUSTOM_LLM_FIRST on, it is tried before Gemini; otherwise it is the
+# first fallback after Gemini.
+CUSTOM_LLM_URL       = ""
+CUSTOM_LLM_MODEL     = "auto"
+CUSTOM_LLM_FIRST     = False
 
 # Image sources tried after Pexels, in order:
 #   pixabay (key) · nasa (public domain, space topics) · openverse (CC) · pollinations (AI)
@@ -113,7 +123,12 @@ BRAND_TEXT         = ""
 THUMB_STYLE        = "impact"
 
 # Adds "Made with YAAS by Raunak Patil · https://raunakpatil.com" to descriptions
-CREDIT_YAAS        = True
+# (off by default in this fork; the original author's MIT licence still applies, see LICENSE)
+CREDIT_YAAS        = False
+
+# Small semi-transparent text burned into every frame (e.g. "yourchannel.com").
+# Leave empty for no watermark.
+WATERMARK_TEXT     = ""
 
 
 def brand_text() -> str:
@@ -243,9 +258,10 @@ IMAGES_DIR   = "output/images"
 # Settings the GUI may save. Secrets are never stored here; they go to .env.
 USER_SETTINGS = (
     "CHANNEL_NAME", "CHANNEL_DESCRIPTION", "SHOW_CHANNEL_BRAND", "BRAND_TEXT",
-    "THUMB_STYLE", "CREDIT_YAAS",
+    "THUMB_STYLE", "CREDIT_YAAS", "WATERMARK_TEXT",
     "VOICE_ID", "VOICE_RATE", "VOICE_PITCH",
     "GEMINI_MODEL", "GROQ_MODEL", "OPENROUTER_MODEL",
+    "CUSTOM_LLM_URL", "CUSTOM_LLM_MODEL", "CUSTOM_LLM_FIRST",
     "FACT_GROUNDING", "KEYLESS_LLM_FALLBACK", "IMAGE_SOURCES", "TRENDS_GEO",
     "MUSIC_ENABLED", "MUSIC_VOLUME",
     "OVERLAY_OPACITY", "KB_ZOOM_START", "KB_ZOOM_END",
