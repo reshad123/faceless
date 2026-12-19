@@ -216,3 +216,28 @@ python gui.py
 ---
 
 If you get stuck, [open an issue](https://github.com/yourusername/youtube-ai-agent/issues) with your error message and OS.
+
+## Vanished-style documentary videos (the "Vanished" tab)
+
+Makes "N Ghost Towns of <state>" videos (photo-stack intro, Ken Burns pictures, chapter cards, red SOURCE credit boxes, ducked music) from a photo pack **you** provide.
+
+One-time setup on your Mac:
+
+    pip install -r requirements.txt
+    playwright install chromium     # animated chapter cards (without it, plain cards are used)
+    brew install ffmpeg             # if you don't have it
+
+Photo pack: a zip (or a folder) with **one folder per town**, an optional `Intro` folder, and a `credits.txt` listing one photo per line:
+
+    1.jpg | Author name | Wikimedia Commons
+
+A photo with no credit line gets no SOURCE box.
+
+Flow: New video (state + target minutes) → add photo pack → "Write script, voice it, plan cues" → **review** the script, listen to each line, check pictures and credits → approve → Render.
+
+Notes
+- Voice: Gemini text-to-speech, voice Charon (uses the same GEMINI_API_KEY). Free-tier voice quota may stop a long run; everything finished is saved and a second run resumes. "Edge" is a free fallback voice; "Draft" is a test tone, not speech.
+- Minimum length is 14 minutes. If the sources cannot support it without guessing, the studio tells you instead of padding.
+- Facts come from Wikipedia notes; the review page lists claims to double-check. Add your own facts per town ("Your facts") and press Redo chapter.
+- Rendering is slow (about one hour per ten minutes of video on two cores). It can be stopped and resumed.
+- Projects live in `output/vanished/<id>/`; the finished files are in its `final/` folder.

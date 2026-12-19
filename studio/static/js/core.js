@@ -41,7 +41,7 @@ function drawBars(el, values, tips = []) {
 }
 
 /* ═══════════════════════════ navigation ═══════════════════════════ */
-const VIEWS = ["home", "review", "library", "settings"];
+const VIEWS = ["home", "review", "library", "vanished", "settings"];
 const loaders = {};
 function moveIndicator() {
   const a = $("#tabs a.active"), ind = $("#tabs-indicator");
