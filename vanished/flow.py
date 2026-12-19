@@ -1,6 +1,7 @@
 """The steps the studio runs for a Vanished project: write the script, voice it, check the real length, plan the cues."""
 import threading
 
+from vanished import pictures as PIC
 from vanished import planner
 from vanished import project as P
 from vanished import script as SC
@@ -61,15 +62,23 @@ def voice_and_fit(p: dict, progress=print, stop: threading.Event | None = None) 
     return info
 
 
-def prepare(p: dict, progress=print, stop: threading.Event | None = None, steps=("script", "voice", "plan")) -> dict:
-    """script -> voice -> plan. Stops before rendering: the person reviews first."""
+def prepare(p: dict, progress=print, stop: threading.Event | None = None, steps=("script", "voice", "pictures", "plan")) -> dict:
+    """script -> voice -> pictures -> plan. Stops before rendering: the person reviews first."""
     if "script" in steps and _need_script(p):
         write_script(p, progress, stop)
     if "voice" in steps:
         voice_and_fit(p, progress, stop)
+    if "pictures" in steps:
+        PIC.auto_find(p, progress, stop)
+        PIC.suggest_assignments(p, progress, stop)
     if "plan" in steps:
-        progress("Planning pictures, overlays and chapter cards…")
-        planner.write_files(p)
+        try:
+            progress("Planning pictures, overlays and chapter cards…")
+            planner.write_files(p)
+        except ValueError as e:                       # e.g. a town still has no picture: the review page shows what to add
+            p["stage"]["plan"] = "needs-pictures"
+            p.setdefault("warnings", []).append(str(e))
+            progress(str(e))
     p["approved"] = False
     p["stage"]["review"] = "ready"
     P.save(p)

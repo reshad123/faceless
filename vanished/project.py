@@ -41,7 +41,7 @@ def _prefix(i: int) -> str:
     return s
 
 
-def new_project(state_name: str, title: str = "", target_minutes: float = 15.0) -> dict:
+def new_project(state_name: str, title: str = "", target_minutes: float = 15.0, towns: list | None = None) -> dict:
     state_name = (state_name or "").strip()
     if not state_name:
         raise ValueError("Type the US state (or place) the towns are in.")
@@ -56,8 +56,30 @@ def new_project(state_name: str, title: str = "", target_minutes: float = 15.0) 
         "voice": dict(DEFAULT_VOICE), "pronounce": {}, "stage": {},
     }
     os.makedirs(dir_of(pid), exist_ok=True)
+    for name in (towns or []):
+        add_town(p, name)
     save(p)
     return p
+
+
+def add_town(p: dict, name: str) -> dict:
+    name = re.sub(r"\s+", " ", (name or "").strip())[:60]
+    if not name:
+        raise ValueError("Type a town name.")
+    if any(t["name"].lower() == name.lower() for t in p["towns"]):
+        raise ValueError(f"{name} is already in the list.")
+    folder = re.sub(r"[^A-Za-z0-9 _.-]+", "", name).strip() or "Town"
+    used_f = {t["folder"].lower() for t in p["towns"]}
+    base, k = folder, 2
+    while folder.lower() in used_f or folder.lower() == "intro":
+        folder = f"{base} {k}"; k += 1
+    used_p = {t["prefix"] for t in p["towns"]} | {"X"}
+    i = 0
+    while _prefix(i) in used_p:
+        i += 1
+    t = {"name": name, "folder": folder, "prefix": _prefix(i), "photos": []}
+    p["towns"].append(t)
+    return t
 
 
 def path(p: dict, *parts: str) -> str:

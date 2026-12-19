@@ -510,3 +510,11 @@ details.vm-sec > summary { cursor: pointer; font-weight: 500; display: flex; gap
 details.vm-sec > summary small { color: var(--on-card-3); font-weight: 400; font-size: 12px; }
 .vm-proj { background: var(--card-2); border-radius: 12px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer; }
 .vm-proj:hover { background: var(--card-3); }
+
+.vm-drop { border: 1px dashed #555; border-radius: 12px; padding: 12px 14px; font-size: 12.5px; color: var(--on-card-2); }
+.vm-drop.over { border-color: var(--green); background: rgba(56,255,179,.06); }
+.vm-sent { grid-template-columns: 30px 1fr 64px 150px; }
+.vm-linepic { display: flex; flex-direction: column; gap: 4px; }
+.vm-linepic img { width: 100%; aspect-ratio: 3/2; object-fit: cover; border-radius: 6px; background: #000; }
+.vm-linepic select { font-size: 11.5px; padding: 4px 24px 4px 8px; border-radius: 7px; }
+.vm-nopic { aspect-ratio: 3/2; display: grid; place-items: center; background: var(--card-2); border-radius: 6px; font-size: 11px; color: var(--on-card-3); }

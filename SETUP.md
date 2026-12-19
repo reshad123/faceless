@@ -227,13 +227,9 @@ One-time setup on your Mac:
     playwright install chromium     # animated chapter cards (without it, plain cards are used)
     brew install ffmpeg             # if you don't have it
 
-Photo pack: a zip (or a folder) with **one folder per town**, an optional `Intro` folder, and a `credits.txt` listing one photo per line:
+Flow: **New video** (state, plus the towns: type them or press "Suggest 6 towns") → **Find pictures** (free photos from Wikimedia Commons; the photographer's name and licence fill the red SOURCE box automatically; you can also search more, drag in your own images, or paste an image link) → **Write script, voice it, plan cues** → **review**: every script line shows its suggested picture and you can change it from a dropdown, listen to the voice, edit text and credits → approve → Render.
 
-    1.jpg | Author name | Wikimedia Commons
-
-A photo with no credit line gets no SOURCE box.
-
-Flow: New video (state + target minutes) → add photo pack → "Write script, voice it, plan cues" → **review** the script, listen to each line, check pictures and credits → approve → Render.
+A picture with no credit gets no SOURCE box. Pictures you add yourself appear with empty credit fields: fill them in or leave them empty. (A zip of photos with a `credits.txt` still works under "Advanced".)
 
 Notes
 - Voice: Gemini text-to-speech, voice Charon (uses the same GEMINI_API_KEY). Free-tier voice quota may stop a long run; everything finished is saved and a second run resumes. "Edge" is a free fallback voice; "Draft" is a test tone, not speech.

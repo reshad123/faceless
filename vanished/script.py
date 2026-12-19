@@ -314,3 +314,19 @@ def generate_all(p: dict, progress=print, stop: threading.Event | None = None) -
             p["pronounce"].setdefault(k, v)
     p["stage"]["script"] = "done"; P.save(p)
     return p
+
+
+def suggest_towns(state: str, n: int = 6, ask=None) -> list:
+    """Real, well-documented ghost towns of a state, for the 'suggest towns' button."""
+    prompt = f"""List {n} real, well-documented ghost towns (or abandoned towns) in {state}, USA, each with a clearly different story
+(a boom, a fire, a disaster, a railroad bypass, a flood...) and several free photographs available on Wikimedia Commons.
+Return ONLY JSON: {{"towns": ["Town Name", "..."]}}. Names only, no state, no notes."""
+    d = (ask or _ask)(prompt, "Towns") if ask is None else extract_json(ask(prompt), "Towns")
+    out = []
+    for x in d.get("towns", []):
+        x = re.sub(r"\s+", " ", str(x)).strip()
+        if x and x.lower() not in [y.lower() for y in out]:
+            out.append(x[:60])
+    if not out:
+        raise ValueError("No towns came back. Type them in yourself.")
+    return out[:max(n, 1)]

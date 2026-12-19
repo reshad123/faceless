@@ -10,13 +10,16 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from vanished import flow, photos as PH, planner, project as P, script as SC, voice as V
+from vanished import commons, flow, photos as PH, pictures as PIC, planner, project as P, script as SC, voice as V
 
 
 @pytest.fixture()
 def root(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "ROOT", str(tmp_path / "vanished"))
     monkeypatch.setattr(SC, "town_facts", lambda a, b: {"text": "", "sources": []})
+    monkeypatch.setattr(commons, "search", lambda q, n=24: [])            # no network in tests
+    import agents.gemini_client as gc
+    monkeypatch.setattr(gc, "generate", lambda prompt, *a, **k: '{"assign": {}}')
     return tmp_path
 
 
@@ -305,3 +308,129 @@ def test_api_full_review_flow(client, root):
 def test_api_new_requires_state(client):
     c, _ = client
     assert c.post("/api/vanished/new", json={"state": "  "}).status_code == 400
+
+
+# ---------------------------------------------------------------- pictures without a zip
+def _jpeg_bytes(color=(120, 90, 60), size=(1600, 1000)):
+    b = io.BytesIO(); Image.new("RGB", size, color).save(b, "JPEG"); return b.getvalue()
+
+
+def _cand(title, author="Jane Doe", cap="Bannack main street"):
+    return {"title": title, "thumb": "https://upload.wikimedia.org/x.jpg", "width": 3000, "height": 2000, "author": author, "license": "CC BY-SA 4.0",
+            "page": "https://commons.wikimedia.org/wiki/" + title, "caption": cap, "source": "Wikimedia Commons · CC BY-SA 4.0"}
+
+
+def test_commons_candidate_filtering():
+    ok = {"title": "File:Bannack street.jpg", "imageinfo": [{"mime": "image/jpeg", "width": 3000, "height": 2000, "thumburl": "t", "url": "u", "descriptionurl": "d",
+          "extmetadata": {"Artist": {"value": "<a href='x'>Mark &amp; Co</a>"}, "LicenseShortName": {"value": "CC BY-SA 4.0"}, "ImageDescription": {"value": "<b>Main</b> street"}}}]}
+    c = commons._candidate(ok)
+    assert c["author"] == "Mark & Co" and c["source"] == "Wikimedia Commons · CC BY-SA 4.0" and c["caption"] == "Main street"
+    import copy
+    for mut in (lambda d: d["imageinfo"][0].update(mime="image/svg+xml"), lambda d: d["imageinfo"][0].update(width=800),
+                lambda d: d["imageinfo"][0]["extmetadata"].update(LicenseShortName={"value": "Copyrighted"}), lambda d: d.update(title="File:Montana map.jpg")):
+        bad = copy.deepcopy(ok); mut(bad)
+        assert commons._candidate(bad) is None
+
+
+def test_url_download_blocks_private_hosts():
+    for u in ("http://127.0.0.1/a.jpg", "http://localhost/a.jpg", "file:///etc/passwd", "http://169.254.169.254/x", "ftp://example.com/a.jpg"):
+        with pytest.raises(ValueError):
+            commons.fetch_url(u)
+
+
+def test_towns_without_photos_then_find_and_match(root, monkeypatch):
+    p = P.new_project("Testland", towns=["Alpha Town", "Beta Camp"])
+    assert [t["prefix"] for t in p["towns"]] == ["A", "B"] and all(not t["photos"] for t in p["towns"])
+    with pytest.raises(ValueError):
+        P.add_town(p, "alpha town")                                     # duplicate
+    monkeypatch.setattr(SC, "_ask", _fake())
+    p["voice"]["engine"] = "draft"
+    # the plan step does not crash with no pictures: it says what is missing
+    flow.prepare(p, progress=lambda m: None, steps=("script", "voice", "plan"))
+    assert p["stage"]["plan"] == "needs-pictures" and any("no pictures" in w for w in p["warnings"])
+    # Commons returns candidates for Alpha only; relevant ones are added with the author as credit
+    def fake_search(q, n=24):
+        return [_cand("File:Alpha Town church.jpg", cap="Alpha Town church"), _cand("File:Unrelated.jpg", cap="Something else")] if "Alpha" in q else []
+    monkeypatch.setattr(commons, "search", fake_search)
+    monkeypatch.setattr(commons, "fetch_bytes", lambda title: _jpeg_bytes())
+    msgs = []
+    PIC.auto_find(p, progress=msgs.append)
+    a, b = p["towns"]
+    assert [ph["code"] for ph in a["photos"]] == ["A1"] and a["photos"][0]["name"] == "Jane Doe" and a["photos"][0]["source"].startswith("Wikimedia Commons")
+    assert b["photos"] == [] and any("none found" in m for m in msgs)
+    assert Image.open(P.path(p, "photos_up", a["folder"], "A1.jpg")).width >= 2880
+    # adding the same candidate again is reported as already added in the picker
+    assert [c["added"] for c in PIC.search_town(p, 0)][0] is True
+    # your own picture for Beta (no credit given -> no SOURCE box later)
+    f = root / "own.jpg"; f.write_bytes(_jpeg_bytes((10, 90, 200)))
+    ph = PH.add_photo(p, 1, str(f), "", "", "")
+    assert ph["code"] == "B1" and ph["name"] == ""
+    ph2 = PH.add_photo(p, 1, str(f), "Me", "My camera", "church")
+    assert ph2["code"] == "B2"
+
+
+def test_matching_uses_gemini_and_validates_codes(root, monkeypatch):
+    p = _prepared(root, monkeypatch)
+    flow.prepare(p, progress=lambda m: None, steps=("script",))
+    t = p["towns"][0]
+    t["photos"][0]["caption"] = "church"; t["photos"][1]["caption"] = "mine"
+    answer = {"assign": {"0": "A2", "3": "A1", "5": "NOPE", "99": "A1", "x": "A1"}}
+    PIC.suggest_assignments(p, ask=lambda prompt: json.dumps(answer))
+    assert t["assign"] == {"0": "A2", "3": "A1"}                       # invented code and out-of-range lines are dropped
+    PIC.suggest_assignments(p, ask=lambda prompt: (_ for _ in ()).throw(RuntimeError("quota")))   # failure -> still a usable result
+    assert "0" in t["assign"]
+    codes = [ph["code"] for ph in t["photos"]]
+    durs = [3.0] * 10
+    shots = planner._shots_for(codes, durs, assign={"0": "A2", "3": "A1"})
+    assert shots[0][2][0] == "A2" and any(sh[0] == 3 and sh[2][0] == "A1" for sh in shots)
+
+
+def test_suggest_towns(root):
+    out = SC.suggest_towns("Montana", 3, ask=lambda prompt: '{"towns": ["Bannack", "bannack", "Garnet", " Elkhorn "]}')
+    assert out == ["Bannack", "Garnet", "Elkhorn"]
+    with pytest.raises(ValueError):
+        SC.suggest_towns("Montana", 3, ask=lambda prompt: '{"towns": []}')
+
+
+def test_api_pictures_flow(client, root, monkeypatch):
+    c, VB = client
+    monkeypatch.setattr(commons, "search", lambda q, n=24: [_cand("File:Alpha Town church.jpg", cap="Alpha Town church")])
+    monkeypatch.setattr(commons, "fetch_bytes", lambda title: _jpeg_bytes())
+    pid = c.post("/api/vanished/new", json={"state": "Testland", "target_minutes": 3, "towns": ["Alpha Town", "Beta Camp", ""]}).get_json()["id"]
+    proj = c.get(f"/api/vanished/{pid}").get_json()["project"]
+    assert [t["name"] for t in proj["towns"]] == ["Alpha Town", "Beta Camp"] and proj["target_minutes"] == 14.0   # minimum enforced server-side
+    c.post(f"/api/vanished/{pid}/edit", json={"op": "settings", "voice": {"engine": "draft", "voice": "Charon", "style": "", "chunk": 0}})
+    assert c.post(f"/api/vanished/{pid}/edit", json={"op": "add_town", "name": "Gamma"}).get_json()["ok"]
+    assert c.post(f"/api/vanished/{pid}/edit", json={"op": "add_town", "name": "Gamma"}).status_code == 400
+    assert c.post(f"/api/vanished/{pid}/edit", json={"op": "remove_town", "index": 2}).get_json()["ok"]
+    # picker: search, add one, add your own (raw body) and one from a link
+    res = c.post(f"/api/vanished/{pid}/search", json={"town": 0, "query": ""}).get_json()["results"]
+    assert res[0]["title"] == "File:Alpha Town church.jpg"
+    r = c.post(f"/api/vanished/{pid}/add-candidate", json={"town": 0, "candidate": res[0]}).get_json()
+    assert r["ok"] and r["photo"]["code"] == "A1" and r["photo"]["name"] == "Jane Doe"
+    assert c.post(f"/api/vanished/{pid}/add-candidate", json={"town": 0, "candidate": {"title": "http://evil"}}).status_code == 400
+    r = c.post(f"/api/vanished/{pid}/image?town=1&name=Me&source=My%20camera", data=_jpeg_bytes(), content_type="application/json").get_json()
+    assert r["ok"] and r["photo"]["code"] == "B1" and r["photo"]["source"] == "My camera"
+    assert c.post(f"/api/vanished/{pid}/image?town=1", data=b"not an image", content_type="application/json").status_code == 400
+    assert c.post(f"/api/vanished/{pid}/image?town=9", data=_jpeg_bytes(), content_type="application/json").status_code == 400
+    assert c.post(f"/api/vanished/{pid}/image-url", json={"town": 1, "url": "http://127.0.0.1/a.jpg"}).status_code == 400   # private address refused
+    monkeypatch.setattr(commons, "fetch_url", lambda u: _jpeg_bytes())
+    r = c.post(f"/api/vanished/{pid}/image-url", json={"town": 1, "url": "https://example.com/a.jpg", "name": "Pat"}).get_json()
+    assert r["ok"] and r["photo"]["code"] == "B2"
+    # full prepare: script, voice, pictures, plan
+    monkeypatch.setattr(SC, "_ask", _fake(10))
+    assert c.post(f"/api/vanished/{pid}/step", json={"step": "prepare"}).get_json()["ok"]
+    j = _wait(c, VB); assert not j["error"], j
+    proj = c.get(f"/api/vanished/{pid}").get_json()["project"]
+    assert proj["stage"]["plan"] == "done" and proj["towns"][0]["assign"]["0"].startswith("A")
+    # pick a different picture for a line (both towns have 2+ pictures after the adds? Beta has 2)
+    assert c.post(f"/api/vanished/{pid}/edit", json={"op": "assign", "town": 1, "line": 3, "code": "B2"}).get_json()["ok"]
+    assert c.post(f"/api/vanished/{pid}/edit", json={"op": "assign", "town": 1, "line": 3, "code": "ZZ"}).status_code == 400
+    proj = c.get(f"/api/vanished/{pid}").get_json()["project"]
+    assert proj["towns"][1]["assign"]["3"] == "B2" and proj["stage"]["plan"] == "stale" and proj["approved"] is False
+    assert c.post(f"/api/vanished/{pid}/step", json={"step": "prepare", "steps": ["pictures", "plan"]}).get_json()["ok"]
+    j = _wait(c, VB); assert not j["error"], j
+    proj = c.get(f"/api/vanished/{pid}").get_json()["project"]
+    assert proj["towns"][1]["assign"]["3"] == "B2"                       # your choice survives re-matching
+    cues_src = open(P.path(P.load(pid), "cues.py")).read()
+    assert "'B2'" in cues_src

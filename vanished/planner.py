@@ -51,23 +51,35 @@ def _shot(code, move, layout, k, used_before):
     return (code, move, "full", {})
 
 
-def _shots_for(codes: list, durs: list, start_k: int = 0) -> list:
-    """[(sentence_index, offset, (code, move, layout, kw))]: one shot at the start, then roughly every 4.5 s."""
+def _shots_for(codes: list, durs: list, start_k: int = 0, assign: dict | None = None) -> list:
+    """[(sentence_index, offset, (code, move, layout, kw))]. A new picture starts at each line the picture editor assigned one to,
+    and at least every ~4.5 s otherwise (cycling through the town's pictures)."""
+    assign = {int(k): v for k, v in (assign or {}).items() if v in codes}
     shots, used = [], {}
     k = start_k
     elapsed = SHOT_SECONDS
+    cur = None
     for j, d in enumerate(durs):
         t = 0.0
         while True:
-            if elapsed >= SHOT_SECONDS - 0.4 or (j == 0 and t == 0):
-                code = codes[k % len(codes)]
+            want = (j in assign and t == 0 and (elapsed >= 2.0 or j == 0)) or elapsed >= SHOT_SECONDS - 0.4 or (j == 0 and t == 0)
+            if want:
+                if j in assign and t == 0:
+                    code = assign[j]
+                else:
+                    code = codes[k % len(codes)]
+                    for _ in range(len(codes)):               # never repeat the picture that is already on screen when another is free
+                        if code != cur or len(codes) == 1:
+                            break
+                        k += 1; code = codes[k % len(codes)]
                 layout = "card" if (k % 3 == 2 and used.get(code, 0) == 0) else "full"
                 shots.append((j, round(t, 2), _shot(code, MOVES[k % len(MOVES)], layout, k, used.get(code, 0))))
                 used[code] = used.get(code, 0) + 1
+                cur = code
                 k += 1
                 elapsed = 0.0
             step = SHOT_SECONDS - elapsed
-            if t + step < d - 0.8:       # another shot fits inside this long sentence
+            if t + step < d - 0.8:
                 t += step
                 elapsed = SHOT_SECONDS
                 continue
@@ -106,6 +118,11 @@ def build_plan(p: dict) -> dict:
     n = len(p["towns"])
     codes_all = [ph["code"] for t in p["towns"] for ph in t["photos"]]
     intro_codes = [ph["code"] for ph in p.get("intro_photos", [])]
+    if not codes_all:
+        raise ValueError("Add pictures first: there are no pictures yet.")
+    empty = [t["name"] for t in p["towns"] if not t["photos"]]
+    if empty:
+        raise ValueError("These towns have no pictures yet: " + ", ".join(empty))
     plan = {"sections": [], "warnings": []}
     for i, sec in enumerate(secs):
         durs = _durations(p, i, sec["sentences"])
@@ -116,7 +133,7 @@ def build_plan(p: dict) -> dict:
                 codes = intro_codes or codes_all
             if len(codes) < 6:
                 plan["warnings"].append(f"{sec['title'].title()} has only {len(codes)} photos: close-up crops will repeat some of them.")
-            shots = _shots_for(codes, durs)
+            shots = _shots_for(codes, durs, assign=sec["town"].get("assign"))
             ovs, sfx = _overlays(sec["sentences"])
             sfx.append((len(durs) - 1, 0.3, "hit"))
             if i in (2, 4) and len(durs) > 8:        # subscribe animation, twice per video, in the middle of two chapters
@@ -201,7 +218,7 @@ def write_files(p: dict) -> dict:
     open(os.path.join(d, "cues.py"), "w", encoding="utf-8").write("\n".join(out) + "\n")
     # intro.json
     up = P.path(p, "photos_up")
-    sets = {t["name"]: [os.path.join(up, t["folder"], f"{ph['code']}.jpg") for ph in t["photos"][:6]] for t in p["towns"]}
+    sets = {t["name"]: [os.path.join(up, t["folder"], f"{ph['code']}.jpg") for ph in t["photos"][:6]] for t in p["towns"] if t["photos"]}
     if p.get("intro_photos"):
         sets["Intro"] = [os.path.join(up, "Intro", f"{ph['code']}.jpg") for ph in p["intro_photos"][:6]]
     st = p["state"].upper()

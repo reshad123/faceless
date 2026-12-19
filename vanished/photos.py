@@ -185,3 +185,16 @@ def credit_map(p: dict) -> dict:
             if ph.get("name"):
                 out[ph["code"]] = (ph["name"], ph.get("source") or None)
     return out
+
+
+def add_photo(p: dict, town_index: int, src_path: str, name: str = "", source: str = "", caption: str = "") -> dict:
+    """Add one picture to a town (from a file on disk). Returns the photo record. Code = town letter + next free number."""
+    t = p["towns"][town_index]
+    nums = [int(re.sub(r"\D", "", ph["code"]) or 0) for ph in t["photos"]]
+    code = f"{t['prefix']}{max(nums + [0]) + 1}"
+    dst = os.path.join(P.path(p, "photos_up"), t["folder"], f"{code}.jpg")
+    _prepare(src_path, dst)
+    ph = {"code": code, "file": os.path.basename(src_path), "name": (name or "").strip()[:120], "source": (source or "").strip()[:120],
+          "caption": (caption or "").strip()[:200]}
+    t["photos"].append(ph)
+    return ph

@@ -10,7 +10,7 @@ import time
 
 from flask import Blueprint, abort, jsonify, request, send_file
 
-from vanished import flow, photos as PH, planner, project as P, render as R, script as SC, voice as V
+from vanished import commons, flow, photos as PH, pictures as PIC, planner, project as P, render as R, script as SC, voice as V
 
 bp = Blueprint("vanished", __name__)
 
@@ -76,10 +76,23 @@ def projects():
 def new():
     b = request.get_json(force=True) or {}
     try:
-        p = P.new_project(str(b.get("state", "")), str(b.get("title", "")), float(b.get("target_minutes") or 15))
+        towns = [x for x in (str(t).strip() for t in (b.get("towns") or [])) if x]
+        p = P.new_project(str(b.get("state", "")), str(b.get("title", "")), max(14.0, float(b.get("target_minutes") or 15)), towns)
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     return jsonify({"ok": True, "id": p["id"]})
+
+
+@bp.route("/api/vanished/suggest-towns", methods=["POST"])
+def suggest_towns():
+    b = request.get_json(force=True) or {}
+    state = str(b.get("state", "")).strip()
+    if not state:
+        return jsonify({"ok": False, "error": "Type the state first."}), 400
+    try:
+        return jsonify({"ok": True, "towns": SC.suggest_towns(state, int(b.get("n") or 6))})
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Could not get suggestions: {str(e)[:200]}"}), 502
 
 
 def _public_job():
@@ -153,8 +166,18 @@ def step(pid):
     s = b.get("step")
     p = _load(pid)
     if s == "prepare":          # script -> voice -> plan, then stop for review
-        steps = tuple(b.get("steps") or ("script", "voice", "plan"))
+        steps = tuple(b.get("steps") or ("script", "voice", "pictures", "plan"))
         return _start(pid, "Preparing (script, voice, cues)", lambda pr, st: flow.prepare(P.load(pid), pr, st, steps))
+    if s == "pictures":         # find free pictures on Commons + match them to lines, then re-plan
+        only = b.get("town")
+
+        def go(pr, st):
+            q = P.load(pid)
+            PIC.auto_find(q, pr, st, only=None if only is None else int(only))
+            PIC.suggest_assignments(q, pr, st)
+            _stale(q)
+            P.save(q)
+        return _start(pid, "Finding pictures", go)
     if s == "redo":             # rewrite one chapter, re-voice only what changed, re-plan
         i = int(b.get("town", -1))
         if not 0 <= i < len(p["towns"]):
@@ -173,6 +196,9 @@ def step(pid):
             return jsonify({"ok": False, "error": "Review and approve first."}), 400
         if not (p.get("stage", {}).get("plan") == "done" and p.get("stage", {}).get("voice") == "done"):
             return jsonify({"ok": False, "error": "Prepare the script, voice and cues first."}), 400
+        bare = [t["name"] for t in p["towns"] if not t["photos"]]
+        if bare:
+            return jsonify({"ok": False, "error": "Add at least one picture to: " + ", ".join(bare)}), 400
 
         def go(pr, st):
             q = P.load(pid)
@@ -189,7 +215,7 @@ def get(pid):
     out = _summary(p)
     out["towns"] = [{"name": t["name"], "folder": t["folder"], "prefix": t["prefix"], "photos": t["photos"], "notes": t.get("notes", ""),
                      "county": t.get("county", ""), "uncertain": t.get("uncertain", []), "shortfall": t.get("shortfall", ""),
-                     "sources": t.get("sources", []), "has_script": bool(t.get("sentences"))} for t in p["towns"]]
+                     "sources": t.get("sources", []), "has_script": bool(t.get("sentences")), "assign": t.get("assign", {})} for t in p["towns"]]
     out["intro_photos"] = p.get("intro_photos", [])
     out["sections"] = []
     for i, s in enumerate(P.section_list(p)):
@@ -242,6 +268,8 @@ def edit(pid):
             elif secs[i]["kind"] == "outro":
                 p["outro"]["sentences"] = new
             else:
+                if len(new) != len(p["towns"][i - 1].get("sentences", [])):
+                    p["towns"][i - 1].pop("assign", None); p["towns"][i - 1].pop("assign_user", None)   # line numbers moved
                 p["towns"][i - 1]["sentences"] = new
             changed_script = True
         elif op == "credit":
@@ -282,6 +310,37 @@ def edit(pid):
             tab = b.get("table") or {}
             p["pronounce"] = {str(k).strip(): str(v).strip() for k, v in tab.items() if str(k).strip() and str(v).strip()}
             changed_script = True
+        elif op == "add_town":
+            P.add_town(p, str(b.get("name", "")))
+            for k in ("hook", "outro"):
+                p[k] = {}
+            p["stage"].pop("script", None); p["stage"]["voice"] = "stale"
+            for t in p["towns"]:
+                t["sentences"] = []
+        elif op == "remove_town":
+            i = int(b["index"])
+            gone = p["towns"].pop(i)
+            import shutil
+            for sub in ("photos_up", "photos_thumb"):
+                shutil.rmtree(P.path(p, sub, gone["folder"]), ignore_errors=True)
+            for k in ("hook", "outro"):
+                p[k] = {}
+            p["stage"].pop("script", None); p["stage"]["voice"] = "stale"
+            for t in p["towns"]:
+                t["sentences"] = []
+        elif op == "assign":
+            t = p["towns"][int(b["town"])]
+            j, code = int(b["line"]), b.get("code")
+            if code and code not in {ph["code"] for ph in t["photos"]}:
+                raise ValueError("Unknown picture.")
+            for key in ("assign", "assign_user"):
+                d = t.setdefault(key, {})
+                if code:
+                    d[str(j)] = code
+                else:
+                    d.pop(str(j), None)
+            if not code and j == 0 and t["photos"]:
+                t["assign"]["0"] = t["photos"][0]["code"]
         elif op == "approve":
             if p.get("stage", {}).get("plan") != "done":
                 raise ValueError("Prepare the script, voice and cues first.")
@@ -290,7 +349,7 @@ def edit(pid):
             raise ValueError("Unknown edit.")
     except (KeyError, IndexError, ValueError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Could not apply that edit: {e}"}), 400
-    if changed_script or op in ("credit", "photo_remove", "town"):
+    if changed_script or op in ("credit", "photo_remove", "town", "assign", "add_town", "remove_town"):
         p["approved"] = False                      # anything changed since the last look must be approved again
         if op in ("sentences", "settings", "pronounce"):
             p["stage"]["voice"] = "stale"
@@ -298,6 +357,116 @@ def edit(pid):
         R.reset_render(p)
     P.save(p)
     return jsonify({"ok": True})
+
+
+# ------------------------------------------------------------------ pictures
+def _stale(p: dict) -> None:
+    p["approved"] = False
+    if p["stage"].get("plan") == "done" or p["stage"].get("plan") == "needs-pictures":
+        p["stage"]["plan"] = "stale"
+    p["warnings"] = [w for w in p.get("warnings", []) if "picture" not in w.lower()]
+    R.reset_render(p)
+
+
+def _idle(pid):
+    if _job["running"] and _job["id"] == pid:
+        return jsonify({"ok": False, "error": "A job is running on this project. Wait or press Stop."}), 409
+    return None
+
+
+@bp.route("/api/vanished/<pid>/image", methods=["POST"])
+def add_image(pid):
+    """One picture of your own: raw body (JSON content-type, as the guard requires). ?town=<index>&name=<credit>&source=<credit line>"""
+    busy = _idle(pid)
+    if busy:
+        return busy
+    p = _load(pid)
+    try:
+        i = int(request.args.get("town", -1))
+        p["towns"][i]
+    except (ValueError, IndexError):
+        return jsonify({"ok": False, "error": "Unknown town."}), 400
+    if (request.content_length or 0) > 60 * 1024 * 1024:
+        return jsonify({"ok": False, "error": "That image is over 60 MB."}), 413
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".img", delete=False) as f:
+        while True:
+            chunk = request.stream.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+        tmp = f.name
+    try:
+        ph = PH.add_photo(p, i, tmp, request.args.get("name", ""), request.args.get("source", ""), request.args.get("caption", ""))
+        ph["file"] = os.path.basename(request.args.get("file", "") or "upload")[:80]
+    except Exception:
+        return jsonify({"ok": False, "error": "That file is not a picture I can read (use JPG, PNG or WebP)."}), 400
+    finally:
+        os.unlink(tmp)
+    _stale(p); P.save(p)
+    return jsonify({"ok": True, "photo": ph})
+
+
+@bp.route("/api/vanished/<pid>/image-url", methods=["POST"])
+def add_image_url(pid):
+    busy = _idle(pid)
+    if busy:
+        return busy
+    p = _load(pid)
+    b = request.get_json(force=True) or {}
+    try:
+        i = int(b.get("town", -1)); p["towns"][i]
+        data = commons.fetch_url(str(b.get("url", "")))
+    except (ValueError, IndexError) as e:
+        return jsonify({"ok": False, "error": str(e) or "Unknown town."}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Could not download that link: {str(e)[:150]}"}), 502
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".img", delete=False) as f:
+        f.write(data); tmp = f.name
+    try:
+        ph = PH.add_photo(p, i, tmp, str(b.get("name", "")), str(b.get("source", "")) or str(b.get("url", ""))[:100], str(b.get("caption", "")))
+    except Exception:
+        return jsonify({"ok": False, "error": "That link is not a picture I can read."}), 400
+    finally:
+        os.unlink(tmp)
+    _stale(p); P.save(p)
+    return jsonify({"ok": True, "photo": ph})
+
+
+@bp.route("/api/vanished/<pid>/search", methods=["POST"])
+def search_pictures(pid):
+    p = _load(pid)
+    b = request.get_json(force=True) or {}
+    try:
+        res = PIC.search_town(p, int(b.get("town", -1)), (str(b.get("query", "")).strip() or None))
+    except IndexError:
+        return jsonify({"ok": False, "error": "Unknown town."}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Wikimedia Commons search failed: {str(e)[:150]}"}), 502
+    return jsonify({"ok": True, "results": res})
+
+
+@bp.route("/api/vanished/<pid>/add-candidate", methods=["POST"])
+def add_candidate(pid):
+    busy = _idle(pid)
+    if busy:
+        return busy
+    p = _load(pid)
+    b = request.get_json(force=True) or {}
+    c = b.get("candidate") or {}
+    if not str(c.get("title", "")).startswith("File:"):
+        return jsonify({"ok": False, "error": "Not a Commons file."}), 400
+    cand = {"title": str(c["title"])[:300], "author": str(c.get("author", ""))[:120], "source": str(c.get("source", "Wikimedia Commons"))[:120],
+            "caption": str(c.get("caption", ""))[:200], "page": str(c.get("page", ""))[:300]}
+    try:
+        ph = PIC.add_candidate(p, int(b.get("town", -1)), cand)
+    except IndexError:
+        return jsonify({"ok": False, "error": "Unknown town."}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Could not add it: {str(e)[:150]}"}), 502
+    _stale(p); P.save(p)
+    return jsonify({"ok": True, "photo": ph})
 
 
 # ------------------------------------------------------------------ files
